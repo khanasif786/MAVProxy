@@ -1118,9 +1118,9 @@ class GimbalController:
 
         # Gimbal pitch controller for tracking
         self._pit_track_controller = AC_PID_Basic(
-            initial_p=1.5,
+            initial_p=3,
             initial_i=0.01,
-            initial_d=0.05,
+            initial_d=0.4,
             initial_ff=0.0,
             initial_imax=1.0,
             initial_filt_E_hz=20.0,
@@ -1129,9 +1129,9 @@ class GimbalController:
 
         # Gimbal yaw controller for tracking
         self._yaw_track_controller = AC_PID_Basic(
-            initial_p=1.5,
+            initial_p=3,
             initial_i=0.01,
-            initial_d=0.05,
+            initial_d=0.4,
             initial_ff=0.0,
             initial_imax=1.0,
             initial_filt_E_hz=20.0,
