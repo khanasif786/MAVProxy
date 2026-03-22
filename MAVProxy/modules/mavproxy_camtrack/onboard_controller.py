@@ -61,6 +61,17 @@ import time
 from enum import Enum
 from pymavlink import mavutil
 
+# CAMERA_TRACKING_TARGET_DATA constants are not yet in official mavlink/mavlink.
+# They exist in ArduPilot's mavlink fork (commit 806a3ba7) but the pymavlink
+# generator skips zero-value bitmask entries in newer versions.
+# This patch ensures compatibility until the constants are available upstream.
+# Reference: https://mavlink.io/en/messages/common.html#CAMERA_TRACKING_TARGET_DATA
+if not hasattr(mavutil.mavlink, 'CAMERA_TRACKING_TARGET_DATA_NONE'):
+    mavutil.mavlink.CAMERA_TRACKING_TARGET_DATA_NONE = 0
+    mavutil.mavlink.CAMERA_TRACKING_TARGET_DATA_EMBEDDED = 1
+    mavutil.mavlink.CAMERA_TRACKING_TARGET_DATA_RENDERED = 2
+    mavutil.mavlink.CAMERA_TRACKING_TARGET_DATA_IN_STATUS = 4
+
 # TODO: remember to add to requirements.txt / setup.py
 from transforms3d import euler
 from transforms3d import quaternions
@@ -83,6 +94,7 @@ MAIN_LOOP_RATE = 100.0
 # the commands to update the gimbal pitch and yaw are sent.
 GIMBAL_CONTROL_LOOP_RATE = 20.0
 GIMBAL_DEVICE_ATTITUDE_STATUS_RATE = 30.0
+CAMERA_TRACKING_IMAGE_STATUS_RATE = 30.0 # considering nromally we get 30 fps video
 
 # The rate (Hz) to send information about the camera image.
 CAMERA_SEND_IMAGE_STATUS_RATE = 10.0
@@ -303,11 +315,11 @@ class OnboardController:
         """
         while True:
             self._connection.mav.heartbeat_send(
-                type=mavutil.mavlink.MAV_TYPE_ONBOARD_CONTROLLER,
+                type=mavutil.mavlink.MAV_TYPE_CAMERA,
                 autopilot=mavutil.mavlink.MAV_AUTOPILOT_INVALID,
                 base_mode=0,
                 custom_mode=0,
-                system_status=mavutil.mavlink.MAV_STATE_UNINIT,
+                system_status=mavutil.mavlink.MAV_STATE_ACTIVE,
                 mavlink_version=3,
             )
             time.sleep(1.0)
@@ -442,6 +454,13 @@ class OnboardController:
         interval_us = int(1e6 / GIMBAL_DEVICE_ATTITUDE_STATUS_RATE)
         self.send_set_message_interval_message(
             mavutil.mavlink.MAVLINK_MSG_ID_GIMBAL_DEVICE_ATTITUDE_STATUS,
+            interval_us,  # requested interval in microseconds
+            response_target=1,  # flight-stack default
+        )
+
+        interval_us = int(1e6 / CAMERA_TRACKING_IMAGE_STATUS_RATE)
+        self.send_set_message_interval_message(
+            mavutil.mavlink.MAVLINK_MSG_ID_CAMERA_TRACKING_IMAGE_STATUS,
             interval_us,  # requested interval in microseconds
             response_target=1,  # flight-stack default
         )
@@ -770,7 +789,7 @@ class CameraTrackController:
     def __init__(self, connection):
         self._connection = connection
         self._sysid = self._connection.source_system  # system id matches vehicle
-        self._cmpid = 1  # component id matches autopilot
+        self._cmpid = mavutil.mavlink.MAV_COMP_ID_CAMERA  # component id matches autopilot
 
         print(
             f"Camera Track Controller: "
@@ -784,8 +803,8 @@ class CameraTrackController:
         self._focal_length = float("nan")
         self._sensor_size_h = float("nan")
         self._sensor_size_v = float("nan")
-        self._resolution_h = 0
-        self._resolution_v = 0
+        self._resolution_h = 640
+        self._resolution_v = 480
         self._gimbal_device_id = 1
 
         # Tracking details - tracking requested
@@ -873,17 +892,17 @@ class CameraTrackController:
         """
         flags = (
             CameraCapFlags.CAPTURE_VIDEO.value
-            | CameraCapFlags.CAPTURE_IMAGE.value
-            | CameraCapFlags.HAS_MODES.value
-            | CameraCapFlags.CAN_CAPTURE_IMAGE_IN_VIDEO_MODE.value
-            | CameraCapFlags.CAN_CAPTURE_VIDEO_IN_IMAGE_MODE.value
-            | CameraCapFlags.HAS_IMAGE_SURVEY_MODE.value
-            | CameraCapFlags.HAS_BASIC_ZOOM.value
-            | CameraCapFlags.HAS_BASIC_FOCUS.value
-            | CameraCapFlags.HAS_VIDEO_STREAM.value
+            #| CameraCapFlags.CAPTURE_IMAGE.value
+            #| CameraCapFlags.HAS_MODES.value
+            #| CameraCapFlags.CAN_CAPTURE_IMAGE_IN_VIDEO_MODE.value
+            #| CameraCapFlags.CAN_CAPTURE_VIDEO_IN_IMAGE_MODE.value
+            #| CameraCapFlags.HAS_IMAGE_SURVEY_MODE.value
+            #| CameraCapFlags.HAS_BASIC_ZOOM.value
+            #| CameraCapFlags.HAS_BASIC_FOCUS.value
+            #| CameraCapFlags.HAS_VIDEO_STREAM.value
             | CameraCapFlags.HAS_TRACKING_POINT.value
             | CameraCapFlags.HAS_TRACKING_RECTANGLE.value
-            | CameraCapFlags.HAS_TRACKING_GEO_STATUS.value
+            #| CameraCapFlags.HAS_TRACKING_GEO_STATUS.value
         )
 
         def to_uint8_t(string):
@@ -906,6 +925,7 @@ class CameraTrackController:
             b"",  # cam_definition_uri
             self._gimbal_device_id,  # gimbal_device_id
         )
+
         print("Sent camera information")
 
     def _send_camera_tracking_image_status(self):
@@ -1069,7 +1089,7 @@ class GimbalController:
     def __init__(self, connection, enable_graphs=False, enable_profiler=False):
         self._connection = connection
         self._sysid = self._connection.source_system  # system id matches vehicle
-        self._cmpid = 1  # component id matches autopilot
+        self._cmpid = mavutil.mavlink.MAV_COMP_ID_CAMERA  # component id matches autopilot
 
         print(f"Gimbal Controller: src_sys: {self._sysid}, src_cmp: {self._cmpid})")
 
@@ -1563,7 +1583,7 @@ if __name__ == "__main__":
     parser.add_argument("--sysid", default=1, type=int, help="source system id")
     parser.add_argument(
         "--cmpid",
-        default=mavutil.mavlink.MAV_COMP_ID_ONBOARD_COMPUTER,
+        default=mavutil.mavlink.MAV_COMP_ID_CAMERA,
         type=int,
         help="source component id",
     )
